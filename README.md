@@ -2,14 +2,7 @@
 
 Rebuilt from the raw datasets in `C:\new_dataset` (original source folder left untouched).
 
-## What Changed From the Original Folder
-- **No pre-trained `.pt` file existed** in `C:\new_dataset` (nor inside the `TEMP` zip archives); the old `Automatic_Number_Plate_Detection_Recognition_YOLOv8-main` repo instructed downloading `best.pt` externally via `gdown`.
-- **Both datasets were merged, validated, and deduplicated** (removing exact MD5 and near-duplicate perceptual-hash images so train/val/test have zero leakage):
-  - Kaggle `License-Plate-Data`: 433 raw images
-  - Roboflow `License Plate Detector.v1i.yolov8`: 390 raw images
-  - Total raw: **823** → removed **169 duplicates** → **654 unique images** (`511` train / `78` val / `65` test)
-- **Built on `D:\number_plate_detection`** because `C:\` had only ~0.4 GB free disk space. All Python packages, model caches, temp files, and training outputs stay inside `D:\number_plate_detection`.
-- **Modernized stack**: Ultralytics YOLOv8n + ONNXRuntime RapidOCR (fast CPU OCR with multi-variant preprocessing & Indian plate format scoring) + FastAPI web app (Image, Video, Live Webcam, Model & Dataset metrics) + CLI.
+
 
 ## Quick Start
 
