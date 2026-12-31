@@ -1,0 +1,10 @@
+# Full local training & dataset preparation dependencies
+-r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.1
+torchvision>=0.16
+ultralytics>=8.2
+pandas>=2.0
+imagehash>=4.3
+matplotlib>=3.7
+onnx>=1.13,<2.0

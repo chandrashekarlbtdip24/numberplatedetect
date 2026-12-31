@@ -1,4 +1,4 @@
-"""YOLOv8 license plate detector wrapper."""
+"""YOLOv8 license plate detector wrapper (ONNXRuntime + optional Ultralytics PyTorch)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .config import DEFAULT_CONF, DEFAULT_IMGSZ, DEFAULT_IOU, DEFAULT_MODEL_PATH
+from .config import DEFAULT_CONF, DEFAULT_IMGSZ, DEFAULT_IOU, DEFAULT_MODEL_PATH, DEFAULT_ONNX_PATH
 from .ocr import PlateOCR
 
 
@@ -47,11 +47,7 @@ def draw_detections(frame: np.ndarray, detections: list[PlateDetection]) -> np.n
 
     for det in detections:
         x1, y1, x2, y2 = det.bbox
-        color = (34, 197, 94) if det.is_indian_format else (56, 189, 248)  # BGR: green or cyan-amber?
-        if det.is_indian_format:
-            color = (94, 197, 34)  # emerald green in BGR
-        else:
-            color = (248, 189, 56)  # sky blue in BGR
+        color = (94, 197, 34) if det.is_indian_format else (248, 189, 56)  # BGR: green or sky-blue
 
         cv2.rectangle(out, (x1, y1), (x2, y2), color, thickness)
 
@@ -90,6 +86,108 @@ def draw_detections(frame: np.ndarray, detections: list[PlateDetection]) -> np.n
     return out
 
 
+def _letterbox(img: np.ndarray, new_shape: int = 416, color: tuple[int, int, int] = (114, 114, 114)):
+    """Resize and pad image while keeping aspect ratio (matches Ultralytics letterbox)."""
+    h, w = img.shape[:2]
+    scale = min(new_shape / h, new_shape / w)
+    nw, nh = int(round(w * scale)), int(round(h * scale))
+    dw = (new_shape - nw) / 2.0
+    dh = (new_shape - nh) / 2.0
+
+    if (w, h) != (nw, nh):
+        resized = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    else:
+        resized = img
+
+    top, bottom = int(round(dh - 0.1)), int(round(dh + 0.1))
+    left, right = int(round(dw - 0.1)), int(round(dw + 0.1))
+    padded = cv2.copyMakeBorder(resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=color)
+    return padded, scale, left, top
+
+
+class _OnnxYOLORunner:
+    """Lightweight pure-ONNXRuntime YOLOv8 single-class detector (no PyTorch required)."""
+
+    def __init__(self, model_path: Path, imgsz: int = DEFAULT_IMGSZ) -> None:
+        import onnxruntime as ort
+
+        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        meta_in = self.session.get_inputs()[0]
+        self.input_name = meta_in.name
+        shape = meta_in.shape
+        if len(shape) == 4 and isinstance(shape[2], int) and shape[2] > 0:
+            self.imgsz = shape[2]
+        else:
+            self.imgsz = imgsz
+
+    def predict(self, frame: np.ndarray, conf: float, iou: float) -> list[tuple[int, int, int, int, float]]:
+        h, w = frame.shape[:2]
+        padded, scale, pad_left, pad_top = _letterbox(frame, self.imgsz)
+        rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
+        tensor = rgb.transpose(2, 0, 1).astype(np.float32) / 255.0
+        tensor = np.expand_dims(tensor, axis=0)
+
+        outputs = self.session.run(None, {self.input_name: tensor})[0]
+        # YOLOv8 export shape: (1, 4 + nc, num_anchors) -> (num_anchors, 4 + nc)
+        preds = np.squeeze(outputs, axis=0)
+        if preds.ndim == 2 and preds.shape[0] < preds.shape[1]:
+            preds = preds.T
+
+        if preds.shape[0] == 0:
+            return []
+
+        boxes_xywh = preds[:, :4]
+        scores_mat = preds[:, 4:]
+        scores = scores_mat.max(axis=1) if scores_mat.ndim == 2 else scores_mat
+
+        keep = scores >= conf
+        if not np.any(keep):
+            return []
+
+        boxes_xywh = boxes_xywh[keep]
+        scores = scores[keep]
+
+        # Convert center xywh (in letterboxed space) -> original pixel xywh for cv2.dnn.NMSBoxes
+        xc, yc, bw, bh = boxes_xywh[:, 0], boxes_xywh[:, 1], boxes_xywh[:, 2], boxes_xywh[:, 3]
+        x1 = (xc - bw / 2.0 - pad_left) / scale
+        y1 = (yc - bh / 2.0 - pad_top) / scale
+        x2 = (xc + bw / 2.0 - pad_left) / scale
+        y2 = (yc + bh / 2.0 - pad_top) / scale
+
+        x1 = np.clip(x1, 0, w - 1)
+        y1 = np.clip(y1, 0, h - 1)
+        x2 = np.clip(x2, 1, w)
+        y2 = np.clip(y2, 1, h)
+
+        nms_boxes = [[float(bx1), float(by1), float(bx2 - bx1), float(by2 - by1)] for bx1, by1, bx2, by2 in zip(x1, y1, x2, y2)]
+        idxs = cv2.dnn.NMSBoxes(nms_boxes, scores.tolist(), float(conf), float(iou))
+        if len(idxs) == 0:
+            return []
+
+        results: list[tuple[int, int, int, int, float]] = []
+        for idx in np.array(idxs).flatten():
+            results.append(
+                (
+                    int(round(x1[idx])),
+                    int(round(y1[idx])),
+                    int(round(x2[idx])),
+                    int(round(y2[idx])),
+                    float(scores[idx]),
+                )
+            )
+        return results
+
+
+def _resolve_model_path(model_path: str | Path | None) -> Path:
+    """Prefer ONNX in lightweight deployments (or when specified), fallback to best.pt."""
+    if model_path is not None:
+        return Path(model_path)
+    # Use ONNXRuntime by default if best.onnx exists (faster on CPU, no PyTorch needed)
+    if DEFAULT_ONNX_PATH.exists():
+        return DEFAULT_ONNX_PATH
+    return DEFAULT_MODEL_PATH
+
+
 class PlateDetector:
     """YOLOv8 license plate detector with optional integrated OCR."""
 
@@ -101,19 +199,34 @@ class PlateDetector:
         imgsz: int = DEFAULT_IMGSZ,
         enable_ocr: bool = True,
     ) -> None:
-        self.model_path = Path(model_path) if model_path else DEFAULT_MODEL_PATH
-        if not self.model_path.exists():
-            raise FileNotFoundError(
-                f"Model weights not found at '{self.model_path}'. "
-                "Train the model first with: python scripts/train.py"
-            )
-        from ultralytics import YOLO
+        resolved = _resolve_model_path(model_path)
+        if not resolved.exists():
+            # Last fallback: try best.pt if best.onnx wasn't found or vice-versa
+            alt = DEFAULT_MODEL_PATH if resolved == DEFAULT_ONNX_PATH else DEFAULT_ONNX_PATH
+            if alt.exists():
+                resolved = alt
+            else:
+                raise FileNotFoundError(
+                    f"Model weights not found at '{resolved}'. "
+                    "Train the model first with: python scripts/train.py"
+                )
 
-        self.model = YOLO(str(self.model_path))
+        self.model_path = resolved
         self.conf = conf
         self.iou = iou
         self.imgsz = imgsz
         self.ocr = PlateOCR() if enable_ocr else None
+
+        if resolved.suffix.lower() == ".onnx":
+            self.backend = "onnxruntime"
+            self._onnx = _OnnxYOLORunner(resolved, imgsz=imgsz)
+            self._yolo = None
+        else:
+            from ultralytics import YOLO
+
+            self.backend = "ultralytics"
+            self._yolo = YOLO(str(resolved))
+            self._onnx = None
 
     def detect(
         self,
@@ -129,29 +242,38 @@ class PlateDetector:
             return []
 
         h, w = frame.shape[:2]
-        results = self.model.predict(
-            source=frame,
-            conf=self.conf if conf is None else conf,
-            iou=self.iou if iou is None else iou,
-            imgsz=self.imgsz,
-            verbose=False,
-        )
+        use_conf = self.conf if conf is None else conf
+        use_iou = self.iou if iou is None else iou
+
+        raw_boxes: list[tuple[int, int, int, int, float]] = []
+        if self._onnx is not None:
+            raw_boxes = self._onnx.predict(frame, conf=use_conf, iou=use_iou)
+        else:
+            results = self._yolo.predict(
+                source=frame,
+                conf=use_conf,
+                iou=use_iou,
+                imgsz=self.imgsz,
+                verbose=False,
+            )
+            if results and results[0].boxes is not None:
+                boxes = results[0].boxes
+                xyxy_arr = boxes.xyxy.cpu().numpy()
+                conf_arr = boxes.conf.cpu().numpy()
+                for (fx1, fy1, fx2, fy2), score in zip(xyxy_arr, conf_arr):
+                    x1 = max(0, min(w - 1, int(round(fx1))))
+                    y1 = max(0, min(h - 1, int(round(fy1))))
+                    x2 = max(x1 + 1, min(w, int(round(fx2))))
+                    y2 = max(y1 + 1, min(h, int(round(fy2))))
+                    raw_boxes.append((x1, y1, x2, y2, float(score)))
 
         detections: list[PlateDetection] = []
-        if not results or results[0].boxes is None:
-            return detections
+        for x1, y1, x2, y2, score in raw_boxes:
+            x1 = max(0, min(w - 1, x1))
+            y1 = max(0, min(h - 1, y1))
+            x2 = max(x1 + 1, min(w, x2))
+            y2 = max(y1 + 1, min(h, y2))
 
-        boxes = results[0].boxes
-        xyxy_arr = boxes.xyxy.cpu().numpy()
-        conf_arr = boxes.conf.cpu().numpy()
-
-        for (fx1, fy1, fx2, fy2), score in zip(xyxy_arr, conf_arr):
-            x1 = max(0, min(w - 1, int(round(fx1))))
-            y1 = max(0, min(h - 1, int(round(fy1))))
-            x2 = max(x1 + 1, min(w, int(round(fx2))))
-            y2 = max(y1 + 1, min(h, int(round(fy2))))
-
-            # Slight padding helps OCR read edge letters cleanly
             bw, bh = x2 - x1, y2 - y1
             px = int(bw * pad_ratio)
             py = int(bh * pad_ratio)
@@ -159,12 +281,7 @@ class PlateDetector:
             cx2, cy2 = min(w, x2 + px), min(h, y2 + py)
             crop = frame[cy1:cy2, cx1:cx2].copy()
 
-            det = PlateDetection(
-                bbox=(x1, y1, x2, y2),
-                confidence=float(score),
-                crop=crop,
-            )
-
+            det = PlateDetection(bbox=(x1, y1, x2, y2), confidence=score, crop=crop)
             if run_ocr and self.ocr is not None:
                 ocr_res = self.ocr.read_plate(crop, fast=fast_ocr)
                 det.text = ocr_res.text

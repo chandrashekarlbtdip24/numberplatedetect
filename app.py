@@ -22,6 +22,7 @@ from src.config import (  # noqa: E402
     DEFAULT_CONF,
     DEFAULT_IOU,
     DEFAULT_MODEL_PATH,
+    DEFAULT_ONNX_PATH,
     IMAGE_EXTENSIONS,
     MODELS_DIR,
     MODEL_METRICS_PATH,
@@ -42,19 +43,26 @@ _detector: PlateDetector | None = None
 _detector_mtime: float | None = None
 
 
+def _active_model_path() -> Path:
+    if DEFAULT_ONNX_PATH.exists():
+        return DEFAULT_ONNX_PATH
+    return DEFAULT_MODEL_PATH
+
+
 def get_detector() -> PlateDetector:
-    """Lazy-load (and hot-reload if best.pt changes) the shared PlateDetector."""
+    """Lazy-load (and hot-reload if weights change) the shared PlateDetector."""
     global _detector, _detector_mtime
-    if not DEFAULT_MODEL_PATH.exists():
+    model_path = _active_model_path()
+    if not model_path.exists():
         raise HTTPException(
             status_code=503,
-            detail="Model weights (models/best.pt) not found yet. Run training first.",
+            detail="Model weights (models/best.onnx or models/best.pt) not found yet. Run training first.",
         )
-    mtime = DEFAULT_MODEL_PATH.stat().st_mtime
+    mtime = model_path.stat().st_mtime
     with _detector_lock:
         if _detector is None or _detector_mtime != mtime:
             _detector = PlateDetector(
-                model_path=DEFAULT_MODEL_PATH,
+                model_path=model_path,
                 conf=DEFAULT_CONF,
                 iou=DEFAULT_IOU,
                 enable_ocr=True,
@@ -79,7 +87,12 @@ def serve_index() -> FileResponse:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "model_ready": DEFAULT_MODEL_PATH.exists()}
+    model_path = _active_model_path()
+    return {
+        "status": "ok",
+        "model_ready": model_path.exists(),
+        "backend": "onnxruntime" if model_path.suffix.lower() == ".onnx" else "ultralytics",
+    }
 
 
 PLOT_NAMES = (
@@ -106,10 +119,12 @@ def info() -> dict:
             if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
         ][:8]
 
+    model_path = _active_model_path()
     return {
-        "model_ready": DEFAULT_MODEL_PATH.exists(),
-        "model_path": str(DEFAULT_MODEL_PATH),
-        "onnx_ready": (MODELS_DIR / "best.onnx").exists(),
+        "model_ready": model_path.exists(),
+        "model_path": str(model_path),
+        "backend": "onnxruntime" if model_path.suffix.lower() == ".onnx" else "ultralytics",
+        "onnx_ready": DEFAULT_ONNX_PATH.exists(),
         "metrics": _safe_json(MODEL_METRICS_PATH),
         "dataset": _safe_json(DATASET_STATS),
         "plots": available_plots,

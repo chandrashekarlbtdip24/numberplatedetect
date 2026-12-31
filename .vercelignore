@@ -1,0 +1,17 @@
+# Exclude heavy/non-runtime files from Vercel serverless bundle
+.venv/
+.cache/
+.git/
+outputs/
+runs/
+scripts/
+dataset/train/
+dataset/val/
+dataset/test/
+dataset/data.yaml
+models/best.pt
+__pycache__/
+*.pdf
+*.bat
+requirements-train.txt
+README.md
