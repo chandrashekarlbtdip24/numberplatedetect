@@ -1,0 +1,46 @@
+{
+  "raw_total": 823,
+  "raw_source_counts": {
+    "kaggle_license_plate_data": 433,
+    "roboflow_license_plate_detector": 390
+  },
+  "skipped": {},
+  "exact_duplicates_removed": 123,
+  "near_duplicates_removed": 46,
+  "phash_threshold": 4,
+  "unique_images": 654,
+  "total_bounding_boxes": 654,
+  "unique_source_counts": {
+    "kaggle_license_plate_data": 293,
+    "roboflow_license_plate_detector": 361
+  },
+  "avg_width": 523.7,
+  "avg_height": 383.8,
+  "splits": {
+    "train": {
+      "images": 511,
+      "boxes": 511,
+      "sources": {
+        "kaggle_license_plate_data": 229,
+        "roboflow_license_plate_detector": 282
+      }
+    },
+    "val": {
+      "images": 78,
+      "boxes": 78,
+      "sources": {
+        "roboflow_license_plate_detector": 43,
+        "kaggle_license_plate_data": 35
+      }
+    },
+    "test": {
+      "images": 65,
+      "boxes": 65,
+      "sources": {
+        "kaggle_license_plate_data": 29,
+        "roboflow_license_plate_detector": 36
+      }
+    }
+  },
+  "seed": 42
+}

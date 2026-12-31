@@ -1,0 +1,21 @@
+{
+  "trained_at": "2026-12-31T06:49:17.466562+00:00",
+  "base_model": "yolov8n.pt",
+  "imgsz": 416,
+  "batch": 16,
+  "device": "cpu",
+  "run_dir": "D:\\number_plate_detection\\runs\\detect\\anpr_yolov8n",
+  "model_path": "D:\\number_plate_detection\\models\\best.pt",
+  "model_size_mb": 6.17,
+  "onnx_path": "D:\\number_plate_detection\\models\\best.onnx",
+  "epochs_completed": 27,
+  "best_epoch": 15,
+  "val_precision": 0.9247,
+  "val_recall": 0.9453,
+  "val_mAP50": 0.9513,
+  "val_mAP50_95": 0.6465,
+  "test_precision": 0.922,
+  "test_recall": 0.908,
+  "test_mAP50": 0.935,
+  "test_mAP50_95": 0.65
+}

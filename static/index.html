@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ANPR Vision — Number Plate Detection & OCR</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">IND</div>
+      <div>
+        <h1>ANPR Vision</h1>
+        <p class="subtitle">YOLOv8 Number Plate Detection &amp; RapidOCR</p>
+      </div>
+    </div>
+    <div class="status-pill" id="modelStatusPill">
+      <span class="dot"></span>
+      <span id="modelStatusText">Checking model…</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="controls-bar">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="image">Image</button>
+        <button class="tab" data-tab="video">Video</button>
+        <button class="tab" data-tab="webcam">Live Webcam</button>
+        <button class="tab" data-tab="model">Model &amp; Dataset</button>
+      </div>
+
+      <div class="global-settings">
+        <label class="setting">
+          <span>Conf</span>
+          <input type="range" id="confSlider" min="0.10" max="0.90" step="0.05" value="0.25" />
+          <strong id="confValue">0.25</strong>
+        </label>
+        <label class="setting toggle">
+          <input type="checkbox" id="ocrToggle" checked />
+          <span>OCR</span>
+        </label>
+      </div>
+    </nav>
+
+    <!-- IMAGE TAB -->
+    <section class="panel active" id="panel-image">
+      <div class="card upload-card" id="imageDropzone">
+        <input type="file" id="imageInput" accept="image/*" hidden />
+        <div class="upload-icon">⬆</div>
+        <h2>Drop a car or bike image here</h2>
+        <p class="muted">PNG, JPG, WEBP — or click to browse</p>
+        <button class="btn primary" type="button" id="imageBrowseBtn">Choose Image</button>
+
+        <div class="samples-row" id="samplesRow" hidden>
+          <span class="muted">Or try a held-out test image:</span>
+          <div class="samples-list" id="samplesList"></div>
+        </div>
+      </div>
+
+      <div class="loading-bar" id="imageLoading" hidden>
+        <div class="spinner"></div>
+        <span>Detecting plates and reading text…</span>
+      </div>
+
+      <div class="results-grid" id="imageResults" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h3>Annotated Output</h3>
+            <div class="meta-chips">
+              <span class="chip" id="imgTimeChip">0 ms</span>
+              <span class="chip" id="imgCountChip">0 plates</span>
+              <button class="btn ghost sm" id="downloadJsonBtn" type="button">JSON</button>
+            </div>
+          </div>
+          <div class="media-frame">
+            <img id="annotatedPreview" alt="Annotated license plate detection" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Detected Plates</h3>
+          </div>
+          <div id="plateCardsList" class="plate-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIDEO TAB -->
+    <section class="panel" id="panel-video">
+      <div class="card upload-card">
+        <input type="file" id="videoInput" accept="video/*" hidden />
+        <div class="upload-icon">▶</div>
+        <h2>Upload a traffic or dashcam video</h2>
+        <p class="muted">MP4, AVI, MOV, MKV, WEBM — exports annotated video &amp; deduplicated plate CSV</p>
+        <div class="inline-options">
+          <label class="setting">
+            <span>Frame Skip</span>
+            <input type="number" id="frameSkipInput" min="1" max="20" value="4" />
+          </label>
+          <label class="setting">
+            <span>Max Frames</span>
+            <input type="number" id="maxFramesInput" min="10" max="3000" value="300" />
+          </label>
+        </div>
+        <button class="btn primary" type="button" id="videoBrowseBtn">Choose Video &amp; Analyze</button>
+      </div>
+
+      <div class="loading-bar" id="videoLoading" hidden>
+        <div class="spinner"></div>
+        <span>Processing video frames on CPU — this may take a few seconds…</span>
+      </div>
+
+      <div id="videoResults" hidden>
+        <div class="stats-row" id="videoStatsRow"></div>
+        <div class="results-grid">
+          <div class="card">
+            <div class="card-head">
+              <h3>Annotated Video</h3>
+              <div class="meta-chips">
+                <a class="btn ghost sm" id="downloadVideoBtn" download>Download MP4</a>
+                <a class="btn ghost sm" id="downloadCsvBtn" download>Download CSV</a>
+              </div>
+            </div>
+            <div class="media-frame">
+              <video id="videoPreview" controls></video>
+            </div>
+            <p class="muted tiny" id="videoCodecNote"></p>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Unique Plates Log</h3>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Crop</th>
+                    <th>Plate</th>
+                    <th>Seen (s)</th>
+                    <th>Hits</th>
+                    <th>Det / OCR</th>
+                  </tr>
+                </thead>
+                <tbody id="videoPlatesBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WEBCAM TAB -->
+    <section class="panel" id="panel-webcam">
+      <div class="results-grid">
+        <div class="card">
+          <div class="card-head">
+            <h3>Live Camera Feed</h3>
+            <div class="meta-chips">
+              <button class="btn primary sm" id="startCamBtn" type="button">Start Camera</button>
+              <button class="btn danger sm" id="stopCamBtn" type="button" disabled>Stop</button>
+            </div>
+          </div>
+          <div class="webcam-wrap">
+            <video id="webcamVideo" autoplay playsinline muted></video>
+            <canvas id="webcamOverlay"></canvas>
+            <div class="webcam-placeholder" id="webcamPlaceholder">
+              Click “Start Camera” to enable real-time detection
+            </div>
+          </div>
+          <div class="card-foot">
+            <span class="muted tiny" id="camStatus">Idle</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Live Detection Log</h3>
+            <button class="btn ghost sm" id="clearLogBtn" type="button">Clear</button>
+          </div>
+          <div id="webcamLogList" class="plate-list">
+            <p class="muted tiny">Recognized plates will appear here in real time.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODEL & DATASET TAB -->
+    <section class="panel" id="panel-model">
+      <div class="stats-row" id="metricsRow"></div>
+      <div class="results-grid">
+        <div class="card">
+          <div class="card-head"><h3>Training Summary</h3></div>
+          <div id="modelDetails" class="kv-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Dataset Audit</h3></div>
+          <div id="datasetDetails" class="kv-list"></div>
+        </div>
+      </div>
+      <div class="plots-grid" id="plotsGrid"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

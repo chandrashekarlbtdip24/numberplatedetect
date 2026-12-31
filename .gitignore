@@ -1,0 +1,32 @@
+# Python / virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Local caches & temp files
+.cache/
+.tmp/
+
+# Raw/merged dataset images & labels (keep stats.json for UI audit)
+dataset/*
+!dataset/stats.json
+
+# Runtime outputs & YOLO training scratch runs
+outputs/
+runs/
+yolov8*.pt
+
+# Keep trained final models & plots in models/
+!models/best.pt
+!models/best.onnx
+!models/metrics.json
+!models/*.svg
+!models/*.png
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
