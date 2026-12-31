@@ -1,8 +1,5 @@
 # ANPR Vision — Number Plate Detection & Recognition (YOLOv8 + RapidOCR)
 
-Rebuilt from the raw datasets in `C:\new_dataset` (original source folder left untouched).
-
-
 
 ## Quick Start
 
